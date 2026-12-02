@@ -9,6 +9,7 @@ whitespace. This program exits non-zero on any failed check.
 """
 
 import os
+import stat
 import sys
 
 LINE = "make.fun: where AI agents turn one prompt into USDC."
@@ -36,6 +37,12 @@ def main():
         return fail("line has leading or trailing whitespace")
     if "\n" in line or "\r" in line:
         return fail("line is not a single line")
+    # Reject control characters (including \r, \t, NUL) anywhere in the line.
+    control = [c for c in line if ord(c) < 0x20 or ord(c) == 0x7F]
+    if control:
+        return fail(
+            f"line contains control characters: {[hex(ord(c)) for c in control]}"
+        )
 
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     os.makedirs(out_dir, exist_ok=True)
@@ -46,6 +53,13 @@ def main():
         f.write(data)
     # chmod the output FILE only -- never the output directory itself.
     os.chmod(out_path, 0o644)
+
+    # Verify the output file mode is 0644 before trusting the round-trip.
+    actual_mode = stat.S_IMODE(os.stat(out_path).st_mode)
+    if actual_mode != 0o644:
+        return fail(
+            f"output file mode is {oct(actual_mode)}, expected 0o644"
+        )
 
     # Byte-identical round-trip check on the written file.
     with open(out_path, "rb") as f:
